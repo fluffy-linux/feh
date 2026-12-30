@@ -1,4 +1,4 @@
-#!/usr/bin/env perl
+#!/sw/perl/bin/perl
 ## Copyright © 2011 by Birte Kristina Friesel <derf@finalrewind.org>
 ## License: WTFPL:
 ##   0. You just DO WHAT THE FUCK YOU WANT TO.

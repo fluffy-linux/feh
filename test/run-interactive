@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/sw/bash/bin/sh
 
 Xephyr -screen 500x500 :7 > /dev/null 2>&1 &
 pid=${!}
