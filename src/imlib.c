@@ -37,6 +37,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "signals.h"
 #include "winwidget.h"
 #include "options.h"
+#include "plugin.h"
 
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -45,10 +46,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <netdb.h>
 
 #include <locale.h>
-
-#ifdef HAVE_LIBCURL
-#include <curl/curl.h>
-#endif
 
 #ifdef HAVE_LIBEXIF
 #include "exif.h"
@@ -82,7 +79,6 @@ gib_hash* conversion_cache = NULL;
 int childpid = 0;
 
 static int feh_file_is_raw(char *filename);
-static char *feh_http_load_image(char *url);
 static char *feh_dcraw_load_image(char *filename);
 static char *feh_magick_load_image(char *filename);
 
@@ -363,9 +359,13 @@ int feh_load_image(Imlib_Image * im, feh_file * file)
 		return 0;
 
 	if (path_is_url(file->filename)) {
+		char *(*http_load_image)(char *) = FEH_PLUGIN("curl", feh_http_load_image);
+
 		image_source = SRC_HTTP;
 
-		if ((tmpname = feh_http_load_image(file->filename)) == NULL) {
+		if (http_load_image)
+			tmpname = http_load_image(file->filename);
+		if (tmpname == NULL) {
 			feh_err = LOAD_ERROR_CURL;
 			err = IMLIB_LOAD_ERROR_FILE_DOES_NOT_EXIST;
 		}
@@ -825,173 +825,6 @@ static char *feh_magick_load_image(char *filename)
 	return sfn;
 }
 
-#ifdef HAVE_LIBCURL
-
-#if LIBCURL_VERSION_NUM >= 0x072000 /* 07.32.0 */
-static int curl_quit_function(void *clientp,  curl_off_t dltotal,  curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow)
-#else
-static int curl_quit_function(void *clientp,  double dltotal,  double dlnow, double ultotal, double ulnow)
-#endif
-{
-	// ignore "unused parameter" warnings
-	(void)clientp;
-	(void)dltotal;
-	(void)dlnow;
-	(void)ultotal;
-	(void)ulnow;
-	if (sig_exit) {
-		/*
-		 * The user wants to quit feh. Tell libcurl to abort the transfer and
-		 * return control to the main loop, where we can quit gracefully.
-		 */
-		return 1;
-	}
-	return 0;
-}
-
-static char *feh_http_load_image(char *url)
-{
-	CURL *curl;
-	CURLcode res;
-	char *sfn;
-	FILE *sfp;
-	int fd = -1;
-	char *ebuff;
-	char *tmpname;
-	char *basename;
-	char *path = NULL;
-
-	if (opt.use_conversion_cache) {
-		if (!conversion_cache)
-			conversion_cache = gib_hash_new();
-		if ((sfn = gib_hash_get(conversion_cache, url)) != NULL)
-			return sfn;
-	}
-
-	if (opt.keep_http) {
-		if (opt.output_dir)
-			path = opt.output_dir;
-		else
-			path = "";
-	} else
-		path = "/tmp/";
-
-	curl = curl_easy_init();
-	if (!curl) {
-		weprintf("open url: libcurl initialization failure");
-		return NULL;
-	}
-
-	basename = strrchr(url, '/') + 1;
-
-#ifdef HAVE_MKSTEMPS
-	tmpname = estrjoin("_", "feh_curl_XXXXXX", basename, NULL);
-
-	if (strlen(tmpname) > NAME_MAX) {
-		tmpname[NAME_MAX] = '\0';
-	}
-#else
-	if (strlen(basename) > NAME_MAX-7) {
-		tmpname = estrdup("feh_curl_XXXXXX");
-	} else {
-		tmpname = estrjoin("_", "feh_curl", basename, "XXXXXX", NULL);
-	}
-#endif
-
-	sfn = estrjoin("", path, tmpname, NULL);
-
-	D(("sfn is %s\n", sfn))
-
-#ifdef HAVE_MKSTEMPS
-	fd = mkstemps(sfn, strlen(tmpname) - strlen("feh_curl_XXXXXX"));
-#else
-	fd = mkstemp(sfn);
-#endif
-	free(tmpname);
-
-	if (fd != -1) {
-		sfp = fdopen(fd, "w+");
-		if (sfp != NULL) {
-#ifdef DEBUG
-			curl_easy_setopt(curl, CURLOPT_VERBOSE, 1);
-#endif
-			/*
-			 * Do not allow requests to take longer than 30 minutes.
-			 * This should be sufficiently high to accommodate use cases with
-			 * unusually high latencies, while at the same time avoiding
-			 * feh hanging indefinitely in unattended slideshows.
-			 */
-			curl_easy_setopt(curl, CURLOPT_TIMEOUT, 1800L);
-			curl_easy_setopt(curl, CURLOPT_URL, url);
-			curl_easy_setopt(curl, CURLOPT_WRITEDATA, sfp);
-			ebuff = emalloc(CURL_ERROR_SIZE);
-			curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, ebuff);
-			curl_easy_setopt(curl, CURLOPT_USERAGENT, PACKAGE "/" VERSION);
-			curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
-			curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-#if LIBCURL_VERSION_NUM >= 0x072000 /* 07.32.0 */
-			curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, curl_quit_function);
-#else
-			curl_easy_setopt(curl, CURLOPT_PROGRESSFUNCTION, curl_quit_function);
-#endif
-			curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-			if (opt.insecure_ssl) {
-				curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-				curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
-			} else if (getenv("CURL_CA_BUNDLE") != NULL) {
-				// Allow the user to specify custom CA certificates.
-				curl_easy_setopt(curl, CURLOPT_CAINFO,
-						getenv("CURL_CA_BUNDLE"));
-			}
-
-			res = curl_easy_perform(curl);
-			curl_easy_cleanup(curl);
-			if (res != CURLE_OK) {
-				if (res != CURLE_ABORTED_BY_CALLBACK) {
-					weprintf("open url: %s", ebuff);
-				}
-				unlink(sfn);
-				close(fd);
-				free(sfn);
-				sfn = NULL;
-			}
-
-			free(ebuff);
-			fclose(sfp);
-			if (opt.use_conversion_cache)
-				gib_hash_set(conversion_cache, url, sfn);
-			return sfn;
-		} else {
-			weprintf("open url: fdopen failed:");
-			unlink(sfn);
-			free(sfn);
-			close(fd);
-		}
-	} else {
-#ifdef HAVE_MKSTEMPS
-		weprintf("open url: mkstemps failed:");
-#else
-		weprintf("open url: mkstemp failed:");
-#endif
-		free(sfn);
-	}
-	curl_easy_cleanup(curl);
-	return NULL;
-}
-
-#else				/* HAVE_LIBCURL */
-
-char *feh_http_load_image(char *url)
-{
-	weprintf(
-		"Cannot load image %s\nPlease recompile feh with libcurl support",
-		url
-	);
-	return NULL;
-}
-
-#endif				/* HAVE_LIBCURL */
-
 void feh_imlib_image_fill_text_bg(Imlib_Image im, int w, int h)
 {
 	gib_imlib_image_set_has_alpha(im, 1);
@@ -1306,7 +1139,8 @@ void feh_draw_info(winwidget w)
 
 	info_cmd = feh_printf(opt.info_cmd, FEH_FILE(w->file->data), w, 1);
 
-	info_pipe = popen(info_cmd, "r");
+	FILE *(*shell_open)(const char *) = FEH_PLUGIN("shell", feh_shell_open);
+	info_pipe = shell_open ? shell_open(info_cmd) : NULL;
 	free(info_cmd);
 
 	if (!info_pipe) {

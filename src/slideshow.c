@@ -29,6 +29,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "timers.h"
 #include "winwidget.h"
 #include "options.h"
+#include "plugin.h"
 #include "signals.h"
 
 void init_slideshow_mode(void)
@@ -384,7 +385,8 @@ void feh_action_run(feh_file * file, char *action, winwidget winwid)
 
 		if (opt.verbose && !opt.list && !opt.customlist)
 			fprintf(stderr, "Running action -->%s<--\n", sys);
-		if (system(sys) == -1)
+		int (*shell_run)(const char *) = FEH_PLUGIN("shell", feh_shell_run);
+		if (shell_run && shell_run(sys) == -1)
 			perror("running action via system() failed");
 
 		free(sys);

@@ -904,19 +904,13 @@ static void feh_parse_option_array(int argc, char **argv, int finalrun)
 		} else if (opt.start_list_at && strrchr(opt.start_list_at, '/')) {
 			/*
 			 * feh can't candle urlencoded path components ("some%20dir" etc).
-			 * Use libcurl to unescape them if --start-at is file://...
+			 * Unescape them if --start-at is file://...
 			 */
 			if (strlen(opt.start_list_at) > 8 && strncmp(opt.start_list_at, "file:///", 8) == 0) {
 				char *unescaped_path = feh_http_unescape(opt.start_list_at);
-				if (unescaped_path != NULL) {
-					free(opt.start_list_at);
-					opt.start_list_at = estrdup(unescaped_path + 7);
-					free(unescaped_path);
-				} else {
-					char *new_path = estrdup(opt.start_list_at + 7);
-					free(opt.start_list_at);
-					opt.start_list_at = new_path;
-				}
+				free(opt.start_list_at);
+				opt.start_list_at = estrdup(unescaped_path + 7);
+				free(unescaped_path);
 			}
 			char *target_directory = estrdup(opt.start_list_at);
 			char *filename_start = strrchr(target_directory, '/');

@@ -32,11 +32,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "md5.h"
 #include "feh_png.h"
 #include "index.h"
+#include "plugin.h"
 #include "signals.h"
 
 static gib_list *thumbnails = NULL;
 
 static thumbmode_data td;
+
+/* The plugin that reads and writes the thumbnails we keep, when we keep them */
+static __typeof__(&feh_png_read_comments) read_png_comments;
+static __typeof__(&feh_png_write_png_fd) write_png;
 
 /* TODO Break this up a bit ;) */
 /* TODO s/bit/lot */
@@ -184,6 +189,13 @@ void init_thumbnail_mode(void)
 	}
 
 	td.cache_thumbnails = opt.cache_thumbnails;
+
+	if (td.cache_thumbnails) {
+		read_png_comments = FEH_PLUGIN("png", feh_png_read_comments);
+		write_png = FEH_PLUGIN("png", feh_png_write_png_fd);
+		if (!read_png_comments || !write_png)
+			td.cache_thumbnails = 0;
+	}
 
 	if (td.cache_thumbnails) {
 		if (opt.thumb_w > opt.thumb_h)
@@ -730,7 +742,7 @@ int feh_thumbnail_generate(Imlib_Image * image, feh_file * file,
 			tmp_thumb_file = estrjoin("/", prefix, ".feh_thumbnail_XXXXXX", NULL);
 			free(prefix);
 			tmp_fd = mkstemp(tmp_thumb_file);
-			if (!feh_png_write_png_fd(*image, tmp_fd, "Thumb::URI", uri,
+			if (!write_png(*image, tmp_fd, "Thumb::URI", uri,
 					"Thumb::MTime", c_mtime,
 					"Thumb::Image::Width", c_width,
 					"Thumb::Image::Height", c_height)) {
@@ -760,7 +772,7 @@ int feh_thumbnail_get_generated(Imlib_Image * image, feh_file * file,
 	gib_hash *hash;
 
 	if (!stat(file->filename, &sb)) {
-		hash = feh_png_read_comments(thumb_file);
+		hash = read_png_comments(thumb_file);
 		if (hash != NULL) {
 			c_mtime  = (char *) gib_hash_get(hash, "Thumb::MTime");
 			c_width  = (char *) gib_hash_get(hash, "Thumb::Image::Width");

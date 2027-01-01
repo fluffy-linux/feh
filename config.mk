@@ -26,6 +26,7 @@ endif
 main_dir = ${DESTDIR}${PREFIX}
 man_dir = ${main_dir}/share/man
 bin_dir = ${main_dir}/bin
+plugin_dir = ${main_dir}/lib/feh
 doc_dir = ${main_dir}/share/doc/feh
 image_dir = ${main_dir}/share/feh/images
 font_dir = ${main_dir}/share/feh/fonts
@@ -44,7 +45,7 @@ CFLAGS += -std=c11 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -D_DARWIN_C_SOU
 
 ifeq (${curl},1)
 	CFLAGS += -DHAVE_LIBCURL
-	LDLIBS += -lcurl
+	PLUGINS += curl.so
 	MAN_CURL = enabled
 else
 	MAN_CURL = disabled
@@ -116,4 +117,12 @@ MAN_DATE ?= ${shell date --utc --date=@$(SOURCE_DATE_EPOCH) '+%B %d, %Y'}
 CFLAGS += -DPREFIX=\"${PREFIX}\" \
 	-DPACKAGE=\"${PACKAGE}\" -DVERSION=\"${VERSION}\"
 
-LDLIBS += -lm -lpng -lX11 -lImlib2
+# What plugins are looked for in: a search list, with `*' in its directories
+# where glob(3) knows such lists
+PLUGIN_PATH ?= ${PREFIX}/lib/feh
+
+CFLAGS += -DPLUGIN_PATH=\"${PLUGIN_PATH}\"
+
+PLUGINS += png.so shell.so
+
+LDLIBS += -lm -lX11 -lImlib2

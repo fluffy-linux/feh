@@ -44,6 +44,9 @@ install-bin: src/feh
 	@cp src/feh ${bin_dir}/feh.tmp
 	@mv ${bin_dir}/feh.tmp ${bin_dir}/feh
 	@chmod 755 ${bin_dir}/feh
+	@echo installing plugins to ${plugin_dir}
+	@mkdir -p ${plugin_dir}
+	@cp ${PLUGINS:%=src/%} ${plugin_dir}
 
 install-font:
 	@echo installing fonts to ${font_dir}
@@ -89,6 +92,7 @@ uninstall:
 	rm -f ${man_dir}/man1/feh.1
 	rm -rf ${doc_dir}
 	rm -f ${bin_dir}/feh
+	rm -rf ${plugin_dir}
 	rm -f ${desktop_dir}/feh.desktop
 	rm -rf ${font_dir}
 	rm -rf ${image_dir}

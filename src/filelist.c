@@ -30,10 +30,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "options.h"
 #include "utils.h"
 
-#ifdef HAVE_LIBCURL
-#include <curl/curl.h>
-#endif
-
 gib_list *filelist = NULL;
 gib_list *original_file_items = NULL; /* original file items from argv */
 int filelist_len = 0;
@@ -694,26 +690,22 @@ void feh_save_filelist(void)
 	return;
 }
 
-#ifdef HAVE_LIBCURL
-
+/* %XX in a URL is the character with that number */
 char *feh_http_unescape(char *url)
 {
-	CURL *curl = curl_easy_init();
-	if (!curl) {
-		return NULL;
+	char *new_url = estrdup(url);
+	char *in, *out;
+
+	for (in = out = new_url; *in; in++, out++) {
+		if (in[0] == '%' && isxdigit((unsigned char) in[1]) && isxdigit((unsigned char) in[2])) {
+			char hex[] = { in[1], in[2], '\0' };
+			*out = strtol(hex, NULL, 16);
+			in += 2;
+		} else {
+			*out = *in;
+		}
 	}
-	char *tmp_url = curl_easy_unescape(curl, url, 0, NULL);
-	char *new_url = estrdup(tmp_url);
-	curl_free(tmp_url);
-	curl_easy_cleanup(curl);
+	*out = '\0';
+
 	return new_url;
 }
-
-#else
-
-char *feh_http_unescape(char *url)
-{
-	return NULL;
-}
-
-#endif

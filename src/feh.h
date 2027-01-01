@@ -225,6 +225,9 @@ extern char *mode;		/* label for the current mode */
 /* to terminate long-running children with SIGALRM */
 extern int childpid;
 
+/* the files that were made of what imlib2 can't load, by its name */
+extern gib_hash *conversion_cache;
+
 extern unsigned char control_via_stdin;
 
 #endif
