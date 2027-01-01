@@ -30,20 +30,20 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "feh.h"
 #include "plugin.h"
 
-/* With GLOB_PATHS (Fluffy's glibc) the matches come from its index */
+/* With GLOB_PATHS (Fluffy's glibc) the pattern is a search list, {LIST}/NAME
+ * a file in each of its directories, and the matches come from its index */
 #ifndef GLOB_PATHS
-#define GLOB_PATHS 0
+#define GLOB_PATHS GLOB_BRACE
 #endif
 
 feh_plugin_function feh_plugin(const char *name, const char *function)
 {
 	feh_plugin_function result = NULL;
 	char *path = getenv("FEH_PLUGIN_PATH");
-	char *pattern = estrjoin("/", path ? path : PLUGIN_PATH, name, NULL);
+	char *pattern = estrjoin("", "{", path ? path : PLUGIN_PATH, "}/", name, ".so", NULL);
 	void *plugin;
 	glob_t files;
 
-	ESTRAPPEND(pattern, ".so");
 	if (glob(pattern, GLOB_PATHS, NULL, &files) != 0) {
 		weprintf("This needs feh's plugin %s, which is not installed", name);
 	} else {
